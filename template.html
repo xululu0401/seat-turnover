@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>位子翻不动 — 门店占座锁定、满座流失率与单座时毛利核算</title>
+<style>
+  :root {
+    --bg: #f3f6f4;
+    --surface: #ffffff;
+    --surface-2: #edf2ee;
+    --ink: #18231d;
+    --muted: #52645a;
+    --line: #d4dfd7;
+    --forest: #1f5c43;
+    --forest-bg: #e3f2eb;
+    --safe: #166534;
+    --safe-bg: #dcfce7;
+    --warn: #9a5b08;
+    --warn-bg: #fef3c7;
+    --danger: #b91c1c;
+    --danger-bg: #fee2e2;
+    --c-camp: #c2591a;
+    --c-reg: #1f7a5a;
+    --c-idle: #cbd5cf;
+    --c-lost: #dc2626;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); font-size: 15px; line-height: 1.55;
+    overflow-x: hidden;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 48px; }
+
+  header.hero {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 12px; padding-bottom: 14px; border-bottom: 2px solid var(--forest); margin-bottom: 14px;
+  }
+  .hero h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: var(--forest); }
+  .hero .sub { margin: 5px 0 0; color: var(--muted); font-size: 14px; max-width: 680px; }
+  .fict-pill {
+    font-size: 12px; color: var(--forest); background: var(--forest-bg);
+    border: 1px solid #a7d4be; padding: 4px 10px; border-radius: 999px; font-weight: 700; white-space: nowrap;
+  }
+
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+  .presets span { font-size: 12px; color: var(--muted); font-weight: 700; }
+  .preset-btn {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    border-radius: 999px; padding: 5px 11px; font-size: 12.5px; cursor: pointer;
+    max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .preset-btn:hover { background: var(--forest); color: #fff; border-color: var(--forest); }
+
+  .error-banner {
+    display: none; background: var(--danger-bg); border: 1.5px solid #fca5a5;
+    color: var(--danger); border-radius: 9px; padding: 11px 14px; margin-bottom: 14px; font-size: 14px;
+  }
+  .error-banner.show { display: block; }
+  .error-banner ul { margin: 6px 0 0 18px; padding: 0; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px; margin-bottom: 16px; min-width: 0; max-width: 100%;
+    box-shadow: 0 2px 8px rgba(24, 35, 29, 0.05);
+  }
+  .card h2 {
+    margin: 0 0 11px; font-size: 15.5px; font-weight: 800; color: var(--forest);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .card h2 .hint { font-size: 12px; font-weight: 400; color: var(--muted); }
+
+  .verdict-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 14px; border-radius: 9px; font-weight: 700; font-size: 14.5px; margin-bottom: 12px;
+  }
+  .verdict-bar.safe { background: var(--safe-bg); color: var(--safe); }
+  .verdict-bar.warn { background: var(--warn-bg); color: var(--warn); }
+  .verdict-bar.danger { background: var(--danger-bg); color: var(--danger); }
+  .bar-chip {
+    font-family: var(--mono); font-size: 12.5px; background: rgba(255,255,255,0.9); color: var(--ink);
+    padding: 3px 9px; border-radius: 999px; font-weight: 700;
+  }
+
+  .svg-stage {
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; margin-bottom: 14px;
+  }
+  .svg-stage svg { display: block; width: 100%; height: auto; }
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted);
+    margin-bottom: 8px; align-items: center;
+  }
+  .lg-item { display: inline-flex; align-items: center; gap: 5px; }
+  .lg-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  }
+  .kpi {
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
+    padding: 9px 11px; min-width: 0;
+  }
+  .kpi .kl { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .kpi .kv { font-family: var(--mono); font-size: 17px; font-weight: 800; color: var(--ink); margin-top: 2px; word-break: break-word; }
+  .kpi .ks { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  .work-grid {
+    display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px;
+    align-items: start;
+  }
+  .sec-sub {
+    font-size: 12px; font-weight: 700; color: var(--forest); margin: 10px 0 6px;
+    padding-bottom: 3px; border-bottom: 1px solid var(--line);
+  }
+  .sec-sub:first-of-type { margin-top: 0; }
+  .form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .field label { font-size: 11px; font-weight: 600; color: var(--ink); }
+  .field input {
+    width: 100%; min-width: 0; padding: 6px 7px; font-size: 13px;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink);
+    font-family: var(--mono);
+  }
+  .field .uh { font-size: 10.5px; color: var(--muted); }
+
+  .undo-bar {
+    display: none; background: var(--forest-bg); border: 1px solid #9ccdb5;
+    border-radius: 7px; padding: 8px 10px; margin-bottom: 10px; font-size: 13px;
+    align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .undo-bar.show { display: flex; flex-wrap: wrap; }
+  .sug-list { display: flex; flex-direction: column; gap: 9px; margin-bottom: 14px; }
+  .sug-item {
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface-2);
+  }
+  .sug-item h4 { margin: 0 0 4px; font-size: 13.5px; }
+  .sug-item p { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); }
+
+  .table-wrap { width: 100%; overflow-x: auto; margin-bottom: 12px; }
+  table.stress { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.stress th, table.stress td {
+    padding: 6px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap;
+  }
+  table.stress th:first-child, table.stress td:first-child { text-align: left; }
+  table.stress th:last-child, table.stress td:last-child { text-align: left; }
+  table.stress th { background: var(--surface-2); color: var(--muted); font-size: 11.5px; }
+  table.stress tr.click-row { cursor: pointer; }
+  table.stress tr.click-row:hover { background: #eaf5ef; }
+  table.stress tr.cur-row { background: var(--forest-bg); font-weight: 700; }
+  .pill { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill.safe { background: var(--safe-bg); color: var(--safe); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.danger { background: var(--danger-bg); color: var(--danger); }
+
+  .btn-bar { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .btn {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    border-radius: 6px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { background: var(--surface-2); }
+  .btn.primary { background: var(--forest); color: #fff; border-color: var(--forest); }
+  .btn.primary:hover:not(:disabled) { background: #164431; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .status-msg { font-size: 12px; color: var(--muted); margin-top: 7px; }
+
+  .boundary-list { margin: 6px 0 0 18px; padding: 0; font-size: 13px; color: var(--muted); line-height: 1.65; }
+  .boundary-list li { margin-bottom: 4px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+
+  @media (max-width: 900px) {
+    .work-grid { grid-template-columns: minmax(0, 1fr); }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 14px 12px 36px; }
+    .hero h1 { font-size: 21px; }
+    .card { padding: 13px 12px; }
+    .form-grid-3, .form-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kpi .kv { font-size: 15.5px; }
+    table.stress { table-layout: fixed; font-size: 11px; }
+    table.stress th, table.stress td {
+      padding: 5px 2px; white-space: normal; word-break: break-word; line-height: 1.3;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <h1>位子翻不动</h1>
+      <p class="sub">高峰时段店里坐满了，营收却上不去？用 M/G/c/c 排队阻塞公式算清长坐占座客锁死了几成席位、门口挤走了多少翻台散客，以及每座每小时毛利（RevPASH）还能撑住多少房租人工。</p>
+    </div>
+    <span class="fict-pill">默认参数为虚构示例 · 纯排队与席位周转核算</span>
+  </header>
+
+  <div class="presets" id="presetBar" aria-label="快捷虚构门店场景">
+    <span>试看门店：</span>
+  </div>
+
+  <div class="error-banner" id="errorBanner" role="alert">
+    <strong>输入越界或格式有误，已暂停核算：</strong>
+    <ul id="errorList"></ul>
+  </div>
+
+  <!-- Stage 1: Floor Seat Occupancy SVG + KPI Strip -->
+  <section class="card" aria-label="席位锁定与满座流失总览">
+    <div class="verdict-bar" id="verdictBar">
+      <span id="verdictTitle">计算中…</span>
+      <span class="bar-chip" id="barChip">—</span>
+    </div>
+
+    <div class="svg-stage">
+      <div class="legend">
+        <span class="lg-item"><i class="lg-dot" style="background:var(--c-camp)"></i>长坐占座客锁定位</span>
+        <span class="lg-item"><i class="lg-dot" style="background:var(--c-reg)"></i>正常翻台客占用位</span>
+        <span class="lg-item"><i class="lg-dot" style="background:var(--c-idle)"></i>空闲有效席位</span>
+        <span class="lg-item"><i class="lg-dot" style="background:var(--c-lost)"></i>满座门口流失需求</span>
+        <span style="margin-left:auto;font-family:var(--mono);" id="effSeatsHint">有效并发席位：20 / 24 座</span>
+      </div>
+      <svg id="seatSvg" viewBox="0 0 880 185" role="img" aria-label="门店有效席位占用与满座流失示意图"></svg>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kl">满座流失率（Erlang-B）</div>
+        <div class="kv" id="kpiBlock">—</div>
+        <div class="ks" id="kpiBlockNote"></div>
+      </div>
+      <div class="kpi">
+        <div class="kl">单座时毛利（RevPASH）</div>
+        <div class="kv" id="kpiRevpash">—</div>
+        <div class="ks" id="kpiRevpashNote"></div>
+      </div>
+      <div class="kpi">
+        <div class="kl">高峰窗口时段净利</div>
+        <div class="kv" id="kpiNet">—</div>
+        <div class="ks" id="kpiNetNote"></div>
+      </div>
+      <div class="kpi">
+        <div class="kl">保本最大长坐客占比</div>
+        <div class="kv" id="kpiBreak">—</div>
+        <div class="ks" id="kpiBreakNote"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stage 2: Parameters + Actionable Levers & Stress Table -->
+  <div class="work-grid">
+    <section class="card" aria-label="门店座位、客流与停留参数">
+      <h2><span>席位、客流与停留毛利参数</span><span class="hint">改动即重算，自动保存在本机</span></h2>
+
+      <div class="sec-sub">1. 门店席位与高峰窗口</div>
+      <div class="form-grid-3">
+        <div class="field">
+          <label for="inpSeats">总座位数 (座)</label>
+          <input id="inpSeats" type="number" min="4" max="500" step="1">
+        </div>
+        <div class="field">
+          <label for="inpEff">并发拼桌系数 (%)</label>
+          <input id="inpEff" type="number" min="40" max="100" step="5">
+          <span class="uh">大桌单人占桌折损</span>
+        </div>
+        <div class="field">
+          <label for="inpWin">高峰窗口 (小时)</label>
+          <input id="inpWin" type="number" min="0.5" max="24" step="0.5">
+        </div>
+      </div>
+
+      <div class="sec-sub">2. 高峰到店客流与两类顾客停留/毛利</div>
+      <div class="form-grid-3">
+        <div class="field">
+          <label for="inpArr">到店需求 (人/时)</label>
+          <input id="inpArr" type="number" min="0" max="1000" step="1">
+        </div>
+        <div class="field">
+          <label for="inpCampShare">长坐客占比 (%)</label>
+          <input id="inpCampShare" type="number" min="0" max="100" step="5">
+        </div>
+        <div class="field">
+          <label for="inpFixed">房租人工 (元/时)</label>
+          <input id="inpFixed" type="number" min="0" max="20000" step="10">
+        </div>
+        <div class="field">
+          <label for="inpCampStay">长坐停留 (小时)</label>
+          <input id="inpCampStay" type="number" min="0.1" max="16" step="0.1">
+        </div>
+        <div class="field">
+          <label for="inpCampMargin">长坐毛利 (元/人)</label>
+          <input id="inpCampMargin" type="number" min="0" max="2000" step="1">
+        </div>
+        <div class="field">
+          <label for="inpRegStay">翻台停留 (小时)</label>
+          <input id="inpRegStay" type="number" min="0.1" max="12" step="0.05">
+        </div>
+        <div class="field">
+          <label for="inpRegMargin">翻台毛利 (元/人)</label>
+          <input id="inpRegMargin" type="number" min="0" max="2000" step="1">
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-label="翻台改善方案、占座压力表与导出">
+      <h2><span>怎么把位子翻起来？</span><span class="hint">点「试改」验证净利变化，可撤销</span></h2>
+      <div class="undo-bar" id="undoBar">
+        <span id="undoText">已试改参数</span>
+        <button class="btn" id="btnUndo" type="button">撤销上次试改</button>
+      </div>
+      <div class="sug-list" id="sugList"></div>
+
+      <h2 style="margin-top:4px;"><span>长坐占比 0%–60% 压力对照</span><span class="hint">点行切换对应长坐客占比</span></h2>
+      <div class="table-wrap">
+        <table class="stress">
+          <thead>
+            <tr>
+              <th>长坐占比</th>
+              <th>锁定位占比</th>
+              <th>满座流失</th>
+              <th>RevPASH</th>
+              <th>每小时净利</th>
+            </tr>
+          </thead>
+          <tbody id="stressBody"></tbody>
+        </table>
+      </div>
+
+      <div class="btn-bar">
+        <button class="btn" id="btnReset" type="button">恢复默认</button>
+        <button class="btn" id="btnImportJson" type="button">导入 JSON</button>
+        <input id="fileImport" type="file" accept=".json,application/json" class="sr-only">
+        <button class="btn" id="btnCsv" type="button">导出 CSV</button>
+        <button class="btn" id="btnMd" type="button">导出 Markdown</button>
+        <button class="btn" id="btnJson" type="button">导出 JSON</button>
+        <button class="btn primary" id="btnPng" type="button">下载席位周转卡 PNG</button>
+      </div>
+      <div class="status-msg" id="statusMsg"></div>
+    </section>
+  </div>
+
+  <section class="card" aria-label="口径与边界声明">
+    <h2><span>计算口径与边界声明</span></h2>
+    <ul class="boundary-list">
+      <li><strong>核心排队论口径</strong>：将门店高峰建模为 <code>M/G/c/c</code> 损失系统（满座即流失，无独立排队候位区）；有效并发席位 <code>c = ⌊总座位 × 并发系数⌋</code>，总需求席位负载 <code>A = λ·(p长坐·W长坐 + p翻台·W翻台)</code>。由 Erlang-B 分布不敏感定理，稳态满座流失率仅取决于 <code>(c, A)</code>，实际占用席位 <code>L = A·(1 − B(c, A))</code>，每可用座时毛利 <code>RevPASH = 每小时成交毛利 ÷ 总座位数</code>。</li>
+      <li><strong>为什么 25% 长坐客能锁走 62.5% 席位？</strong> 座位占用时间是「人数 × 停留时长」的乘积。长坐客停留时长若是翻台客的 5 倍，即使人数只占四分之一，也会吃掉超过六成的席位供给，并把剩余席位推入高阻塞区，导致门口流失率非线性飙升。</li>
+      <li><strong>不适用范围</strong>：页面默认数值与四套门店场景均为虚构工程示例，不代表任何真实品牌财报，也不涉及具体法律责任或个案评价；本模型假设泊松平稳到达且满座直接流失，未建入扫码取号等位队列、外带免占座订单、非高峰闲置补贴及多人整桌离散拼桌模拟。</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+/*__CORE_JS__*/
+</script>
+<script>
+/*__UI_JS__*/
+</script>
+</body>
+</html>
